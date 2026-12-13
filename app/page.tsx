@@ -277,24 +277,19 @@ export default function Home() {
       photo,
       createdAt: new Date().toISOString(),
     };
-    let savedToDatabase = false;
     try {
-      const response = await fetch(`/api/spots/${selectedSpot.id}/reviews`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(review),
-      });
-      if (response.ok) {
-        const saved = await response.json();
+      if (demoMode) {
+        addLocalReview(selectedSpot.id, review);
+      } else {
+        const response = await fetch(`/api/spots/${selectedSpot.id}/reviews`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(review),
+        });
+        const saved: { id: string | number; createdAt: string; error?: string } = await response.json();
+        if (!response.ok) throw new Error(saved.error ?? "Could not save your review.");
         review.id = saved.id;
         review.createdAt = saved.createdAt;
-        savedToDatabase = true;
-      }
-    } catch {
-      // The local review is still saved below when running without a database.
-    }
-    try {
-      if (savedToDatabase) {
         baseSpots.current = baseSpots.current.map((spot) => {
           if (String(spot.id) !== String(selectedSpot.id)) return spot;
           const count = spot.reviewCount + 1;
@@ -312,14 +307,15 @@ export default function Home() {
           };
         });
         setSpots(withReviews(baseSpots.current, readLocalData()));
-      } else {
-        addLocalReview(selectedSpot.id, review);
       }
       setModal(null);
       setNotice("Thanks! Your review has been added.");
       window.setTimeout(() => setNotice(""), 3500);
-    } catch {
-      setNotice("Could not save your review in this browser. Try a smaller photo.");
+    } catch (error) {
+      console.error("Could not save study spot review:", error);
+      setNotice(demoMode
+        ? "Could not save your review in this browser. Try a smaller photo."
+        : "Could not save your review. Please try again.");
     } finally {
       setBusy(false);
     }
@@ -379,26 +375,20 @@ export default function Home() {
         isLocal: true,
       };
       const local = readLocalData();
-      let savedToDatabase = false;
-      try {
+      if (demoMode) {
+        local.spots.push(spot);
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(local));
+        setSpots(withReviews(baseSpots.current, local));
+      } else {
         const response = await fetch("/api/spots", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(spot),
         });
-        if (response.ok) {
-          spot.id = (await response.json()).id;
-          spot.isLocal = false;
-          savedToDatabase = true;
-        }
-      } catch {
-        // Store new spots locally when the PostgreSQL service is not configured.
-      }
-      if (!savedToDatabase) {
-        local.spots.push(spot);
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(local));
-        setSpots(withReviews(baseSpots.current, local));
-      } else {
+        const saved: { id: string | number; error?: string } = await response.json();
+        if (!response.ok) throw new Error(saved.error ?? "Could not save this spot.");
+        spot.id = saved.id;
+        spot.isLocal = false;
         baseSpots.current = [spot, ...baseSpots.current.filter((entry) => String(entry.id) !== String(spot.id))];
         setSpots(withReviews(baseSpots.current, local));
       }
@@ -406,8 +396,9 @@ export default function Home() {
       setModal(null);
       setNotice("Spot added. Thanks for sharing it!");
       window.setTimeout(() => setNotice(""), 3500);
-    } catch {
-      setNotice("We couldn't look up that address. Check your connection and try again.");
+    } catch (error) {
+      console.error("Could not add study spot:", error);
+      setNotice("Could not add this spot. Check your connection and try again.");
     } finally {
       setBusy(false);
     }
